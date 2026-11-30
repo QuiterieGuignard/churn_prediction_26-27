@@ -7,10 +7,62 @@ CUTOFFS_TRAIN = pd.to_datetime(["2018-10-21", "2018-10-31", "2018-11-10"])
 CUTOFF_TEST = pd.Timestamp("2018-11-20")
 
 
-def build_features(df, cutoff, window=WINDOW):
-    df = df.copy()
-    df["time"] = pd.to_datetime(df["time"])
-    df["registration"] = pd.to_datetime(df["registration"])
+MOMENTUM_SPAN = 20  # jours : la plus ancienne coupure (21/10) n'a que 20 jours d'historique
+
+
+def build_momentum_features(df, cutoff, span=MOMENTUM_SPAN):
+    """Features d'évolution récente, calculées sur les `span` derniers jours avant `cutoff`.
+
+    Limitées à `span` jours pour être comparables entre coupures (et avec le test).
+    """
+    hist = df[(df["time"] < cutoff) & (df["time"] >= cutoff - pd.Timedelta(days=span))]
+    u = hist["userId"]
+    age = (cutoff - hist["time"]) / pd.Timedelta(days=1)   # ancienneté de l'événement, en jours
+    page = hist["page"]
+    song = page.eq("NextSong")
+
+    def count(mask):
+        return mask.groupby(u).sum()
+
+    def days_since(p):
+        """Jours depuis la dernière visite de la page p (span si jamais vue)."""
+        m = page.eq(p)
+        return age[m].groupby(u[m]).min()
+
+    last7 = hist[age < 7]
+    f = pd.DataFrame({
+        # activité récente
+        "songs_3d":           count(song & (age < 3)),
+        "songs_7d":           count(song & (age < 7)),
+        "songs_prev7d":       count(song & (age >= 7) & (age < 14)),
+        "songs_span":         count(song),
+        "sessions_7d":        last7.groupby("userId")["sessionId"].nunique(),
+        "active_days_7d":     last7.assign(day=last7["time"].dt.normalize())
+                                   .groupby("userId")["day"].nunique(),
+        # signaux d'intention / frictions sur 7 jours
+        "downgrade_7d":       count(page.eq("Downgrade") & (age < 7)),
+        "advert_7d":          count(page.eq("Roll Advert") & (age < 7)),
+        "thumbs_down_7d":     count(page.eq("Thumbs Down") & (age < 7)),
+        "error_help_7d":      count(page.isin(["Error", "Help"]) & (age < 7)),
+        # part du temps passé en abonnement payant (détecte un passage paid -> free)
+        "paid_share_span":    hist["level"].eq("paid").groupby(u).mean(),
+    })
+    for p in ["Downgrade", "Submit Downgrade", "Submit Upgrade"]:
+        f["days_since_" + p.lower().replace(" ", "_")] = days_since(p)
+
+    # tendances : l'activité baisse-t-elle par rapport à la période précédente ?
+    f = f.fillna({c: 0 for c in f.columns if not c.startswith(("days_since", "paid_share"))})
+    f["trend_songs_7d"] = np.log1p(f["songs_7d"]) - np.log1p(f["songs_prev7d"])
+    f["share_songs_3d"] = f["songs_3d"] / f["songs_span"].replace(0, np.nan)
+    f["share_songs_7d"] = f["songs_7d"] / f["songs_span"].replace(0, np.nan)
+    return f
+
+
+def build_features(df, cutoff, window=WINDOW, momentum=False):
+    # Conversion seulement si besoin (ex. CSV) : évite de copier tout le DataFrame
+    if not pd.api.types.is_datetime64_any_dtype(df["time"]):
+        df = df.assign(time=pd.to_datetime(df["time"]),
+                       registration=pd.to_datetime(df["registration"]))
 
     hist = df[df["time"] < cutoff].sort_values(["userId", "time"])   # tout le passé
     recent = hist[hist["time"] >= cutoff - window]                   # fenêtre récente
@@ -45,6 +97,14 @@ def build_features(df, cutoff, window=WINDOW):
     feats["thumbs_down_rate"] = feats.get("page_Thumbs Down", 0) / n
     feats["songs_per_session"] = feats["nb_songs"] / feats["nb_sessions"].replace(0, np.nan)
     feats["songs_per_day"] = feats["nb_songs"] / feats["nb_active_days"].replace(0, np.nan)
+
+    if momentum:
+        m = build_momentum_features(df, cutoff)
+        feats = feats.join(m)
+        # valeurs neutres pour les utilisateurs absents des derniers jours
+        ds = [c for c in m.columns if c.startswith("days_since")]
+        feats[ds] = feats[ds].fillna(MOMENTUM_SPAN)
+        feats["paid_share_span"] = feats["paid_share_span"].fillna(feats["is_paid"])
     return feats.fillna(0)
 
 
@@ -56,14 +116,17 @@ def build_labels(df, cutoff, horizon=HORIZON):
     return already_gone, churn_window
 
 
-def build_train_set(df, cutoffs=CUTOFFS_TRAIN):
-    Xs, ys = [], []
+def build_train_set(df, cutoffs=CUTOFFS_TRAIN, window=WINDOW, momentum=False):
+    """Renvoie X, y et la date de coupure de chaque ligne (index = userId)."""
+    Xs, ys, cs = [], [], []
     for c in cutoffs:
-        Xc = build_features(df, c)
+        Xc = build_features(df, c, window=window, momentum=momentum)
         gone, churn = build_labels(df, c)
         Xc = Xc.drop(index=gone, errors="ignore")
         Xs.append(Xc)
         ys.append(pd.Series(Xc.index.isin(churn).astype(int), index=Xc.index, name="churn"))
+        cs.append(pd.Series(c, index=Xc.index, name="cutoff"))
     X = pd.concat(Xs).fillna(0)
     y = pd.concat(ys)
-    return X, y
+    cutoff = pd.concat(cs)
+    return X, y, cutoff
