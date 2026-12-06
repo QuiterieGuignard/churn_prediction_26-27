@@ -14,6 +14,7 @@ V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-4 sont les se
 | 1 | `submission_xgboost.csv` | XGBoost + 7 coupures d'entraînement | 0,65162 |
 | 2 | `submission_ensemble.csv` | validation sur 4 coupures + ensemble de modèles | 0,65204 |
 | 3 | `submission_mech_4grp_lgbm.csv` | groupes de simulation + risque de churn « mécanique » | 0,68679 |
+| 4 | `submission_m4s_melange.csv` | historique complet + risque lissé + mélange de modèles | **0,69751** |
 
 ## Étape 1 — XGBoost et coupures d'entraînement supplémentaires (`experiments.ipynb`, sections 8-9)
 
@@ -57,3 +58,27 @@ V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-4 sont les se
 | + 4 groupes de simulation | **0,698** | **0,706** |
 
 Kaggle public : **0,68679** (+0,026 sur notre meilleur score précédent).
+
+## Étape 4 — Historique complet, risque lissé et mélange de modèles (section 13)
+
+- Risque mécanique calculé aussi sur **tout l'historique** : AUC 0,753 seul, contre 0,734 sur 20 jours.
+- Risque **lissé** : nombre d'événements par niveau × taux de risque moyen par événement de la simulation,
+  moins bruité que le comptage des 4 pages sur les fenêtres courtes.
+- Mélange (moyenne des probabilités) de 2 LightGBM et d'une régression logistique.
+
+| Validation interne (coupures tous les 3 jours) | BA | AUC |
+|---|---|---|
+| LightGBM, features de l'étape 3 | 0,706 | 0,769 |
+| LightGBM, nouvelles features | 0,707 | 0,773 |
+| Régression logistique, nouvelles features | 0,705 | 0,771 |
+| **Mélange LightGBM ×2 + régression logistique** | **0,711** | **0,777** |
+
+Kaggle public : **0,69751**.
+
+**Pistes testées sans gain** : réglages d'hyperparamètres de LightGBM, entraînement limité aux coupures récentes
+ou pondéré par récence, coupures quotidiennes, features comportementales supplémentaires.
+
+**Plafond** : un « oracle » qui connaîtrait le nombre exact de visites futures de chaque utilisateur n'atteint
+qu'environ 0,70-0,72 de BA (le reste est le hasard du simulateur). Le leaderboard public ne porte que sur une
+partie du test (~50 churners) : un écart de ±0,03 entre deux soumissions peut être du hasard, d'où le choix de
+juger les pistes sur la validation interne.

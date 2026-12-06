@@ -110,7 +110,36 @@ def assign_group(df, cutoff):
     return pd.concat([grp, gap], axis=1)
 
 
-def build_mech_features(df, cutoff, use_run=True, windows=WINDOWS, grouping="run", probs_df=None):
+def _smooth_features(hist, src_hist, run, run_src, probs, cutoff, windows, first_seen):
+    """Risque "lisse" : activite (nb d'evenements par niveau) x taux de risque commun par evenement
+    r(level, groupe) = somme_pages freq(page | level, groupe) x P(Cancel | page, level, groupe).
+    Moins bruite que le comptage des 4 pages, surtout sur les fenetres courtes."""
+    gs = src_hist["userId"].map(run_src).fillna(1).astype(int)
+    lv = src_hist["level"].astype(str)
+    tot = src_hist.groupby([lv, gs]).size()
+    m = src_hist["page"].isin(PRED_PAGES)
+    pr = src_hist[m]
+    pv = probs.reindex(pd.MultiIndex.from_arrays([pr["page"].astype(str), lv[m], gs[m]])).fillna(0).to_numpy()
+    r = (pd.Series(pv, index=pr.index).groupby([lv[m], gs[m]]).sum() / tot).fillna(0)
+
+    last = hist.loc[hist.groupby("userId")["time"].idxmax(), ["userId", "level"]].set_index("userId")["level"].astype(str)
+    g_now = last.index.map(run).fillna(1).astype(int)
+    r_now = pd.Series(r.reindex(pd.MultiIndex.from_arrays([last.to_numpy(), g_now])).fillna(0).to_numpy(), index=last.index)
+    out = {}
+    for w in windows:
+        win = hist[hist["time"] >= cutoff - pd.Timedelta(days=w)]
+        gw = win["userId"].map(run).fillna(1).astype(int)
+        ev = win.groupby([win["userId"], win["level"].astype(str), gw]).size()
+        rv = r.reindex(pd.MultiIndex.from_arrays([ev.index.get_level_values(1), ev.index.get_level_values(2)])).fillna(0).to_numpy()
+        sm = pd.Series(ev.to_numpy() * rv, index=ev.index.get_level_values(0)).groupby(level=0).sum()
+        span = ((cutoff - first_seen).dt.total_seconds() / 86400).clip(upper=w).clip(lower=1)
+        out[f"smooth_hazard_{w}d"] = sm / span.reindex(sm.index)
+        act = win.groupby("userId").size()
+        out[f"smooth_cur_{w}d"] = act / span.reindex(act.index) * r_now.reindex(act.index)
+    return out
+
+
+def build_mech_features(df, cutoff, use_run=True, windows=WINDOWS, grouping="run", probs_df=None, smooth=False):
     """df doit avoir ete passe par prepare().
 
     grouping="run"  : 2 simulations (rapide / lente), via assign_run.
@@ -154,7 +183,14 @@ def build_mech_features(df, cutoff, use_run=True, windows=WINDOWS, grouping="run
         span = ((cutoff - first_seen).dt.total_seconds() / 86400).clip(upper=w).clip(lower=1)
         rate = (haz / span.reindex(haz.index)).rename(f"hazard_{w}d")
         feats[f"hazard_{w}d"] = rate
+    if smooth and use_run:
+        src_hist = src[src["time"] < cutoff]
+        sm = _smooth_features(hist, src_hist, run, run_src, probs, cutoff, windows, first_seen)
+        feats.update(sm)
     out = pd.DataFrame(feats).reindex(first_seen.index)
+    for c in [c for c in out.columns if c.startswith("smooth_")]:
+        out[c] = out[c].fillna(0)
+        out[f"log_{c}"] = np.log(out[c] + 1e-4)
     if "grp_gap" in out:
         out["grp_gap"] = out["grp_gap"].fillna(50000)  # aucune session apres la separation : incertain
     for w in windows:
