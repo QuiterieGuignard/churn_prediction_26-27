@@ -3,7 +3,7 @@
 Compétition Kaggle *churn-prediction-26-27* : prédire, pour chaque utilisateur, s'il résilie
 (`Cancellation Confirmation`) dans les 10 jours après le 20/11/2018. Métrique : balanced accuracy (BA).
 Validation interne temporelle : features calculées à des dates de coupure passées, utilisateurs groupés.
-V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-5 sont les sections 8 à 14 du même notebook.
+V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-6 sont les sections 8 à 15 du même notebook.
 
 | Étape | Fichier soumis | Idée principale | Kaggle public |
 |---|---|---|---|
@@ -15,7 +15,8 @@ V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-5 sont les se
 | 2 | `submission_ensemble.csv` | validation sur 4 coupures + ensemble de modèles | 0,65204 |
 | 3 | `submission_mech_4grp_lgbm.csv` | groupes de simulation + risque de churn « mécanique » | 0,68679 |
 | 4 | `submission_m4s_melange.csv` | historique complet + risque lissé + mélange de modèles | 0,69751 |
-| 5 | `submission_intensite_melange.csv` | features d'intensité (activité future estimée) | **0,70606** |
+| 5 | `submission_intensite_melange.csv` | features d'intensité (activité future estimée) | 0,70606 |
+| 6 | `submission_intensite_stacking.csv` | stacking « activité future » | **0,70697** |
 
 ## Étape 1 — XGBoost et coupures d'entraînement supplémentaires (`experiments.ipynb`, sections 8-9)
 
@@ -102,3 +103,17 @@ Kaggle public : **0,70606** (73 prédictions changées par rapport à l'étape 4
 **Correction de l'étape 4** : l'« oracle » qui connaît les visites futures n'est pas un plafond. Il est biaisé, car
 un utilisateur qui résilie cesse de visiter des pages : sur les mêmes coupures, il fait 0,675 de BA, moins que nos
 modèles. Le vrai plafond est inconnu.
+
+## Étape 6 — Stacking « activité future » (section 15)
+
+- `src/stacking.py` : deux régresseurs LightGBM prédisent l'intensité des 10 jours qui suivent la coupure (risque
+  futur et nombre d'événements futurs, par jour d'exposition). Leurs prédictions, hors échantillon pour le train
+  (GroupKFold par utilisateur), deviennent 2 features de `lgbm_ref` et de la régression logistique ; `lgbm_lent`
+  reste sans stacking.
+
+| Validation (6 coupures) | BA | AUC |
+|---|---|---|
+| Mélange de l'étape 5 | 0,7129 | 0,7798 |
+| **Mélange avec stacking** | **0,7141** | **0,7820** |
+
+Kaggle public : **0,70697**.
