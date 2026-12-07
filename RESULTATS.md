@@ -3,7 +3,7 @@
 Compétition Kaggle *churn-prediction-26-27* : prédire, pour chaque utilisateur, s'il résilie
 (`Cancellation Confirmation`) dans les 10 jours après le 20/11/2018. Métrique : balanced accuracy (BA).
 Validation interne temporelle : features calculées à des dates de coupure passées, utilisateurs groupés.
-V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-4 sont les sections 8 à 13 du même notebook.
+V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-5 sont les sections 8 à 14 du même notebook.
 
 | Étape | Fichier soumis | Idée principale | Kaggle public |
 |---|---|---|---|
@@ -14,7 +14,8 @@ V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-4 sont les se
 | 1 | `submission_xgboost.csv` | XGBoost + 7 coupures d'entraînement | 0,65162 |
 | 2 | `submission_ensemble.csv` | validation sur 4 coupures + ensemble de modèles | 0,65204 |
 | 3 | `submission_mech_4grp_lgbm.csv` | groupes de simulation + risque de churn « mécanique » | 0,68679 |
-| 4 | `submission_m4s_melange.csv` | historique complet + risque lissé + mélange de modèles | **0,69751** |
+| 4 | `submission_m4s_melange.csv` | historique complet + risque lissé + mélange de modèles | 0,69751 |
+| 5 | `submission_intensite_melange.csv` | features d'intensité (activité future estimée) | **0,70606** |
 
 ## Étape 1 — XGBoost et coupures d'entraînement supplémentaires (`experiments.ipynb`, sections 8-9)
 
@@ -82,3 +83,22 @@ ou pondéré par récence, coupures quotidiennes, features comportementales supp
 qu'environ 0,70-0,72 de BA (le reste est le hasard du simulateur). Le leaderboard public ne porte que sur une
 partie du test (~50 churners) : un écart de ±0,03 entre deux soumissions peut être du hasard, d'où le choix de
 juger les pistes sur la validation interne.
+*Corrigé à l'étape 5 : cet oracle est biaisé, ce n'est pas un plafond (voir l'étape 5).*
+
+## Étape 5 — Features d'intensité (`experiments.ipynb`, section 14)
+
+- `src/intensity_features.py` (33 features) : risque et activité **pondérés par la récence** (demi-vies de 1 à
+  45 jours), **rythme des sessions** (écart moyen entre sessions, temps depuis la dernière activité, « retard »),
+  **dynamique du niveau** free/paid.
+- Validation sur 6 coupures (30/10, 31/10, 02/11, 05/11, 08/11, 10/11), même mélange qu'à l'étape 4 :
+
+| | BA | AUC |
+|---|---|---|
+| Mélange, features de l'étape 4 | 0,7113 | 0,7770 |
+| **Mélange + features d'intensité** | **0,7129** | **0,7798** |
+
+Kaggle public : **0,70606** (73 prédictions changées par rapport à l'étape 4).
+
+**Correction de l'étape 4** : l'« oracle » qui connaît les visites futures n'est pas un plafond. Il est biaisé, car
+un utilisateur qui résilie cesse de visiter des pages : sur les mêmes coupures, il fait 0,675 de BA, moins que nos
+modèles. Le vrai plafond est inconnu.
