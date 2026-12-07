@@ -3,7 +3,7 @@
 Compétition Kaggle *churn-prediction-26-27* : prédire, pour chaque utilisateur, s'il résilie
 (`Cancellation Confirmation`) dans les 10 jours après le 20/11/2018. Métrique : balanced accuracy (BA).
 Validation interne temporelle : features calculées à des dates de coupure passées, utilisateurs groupés.
-V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-7 sont les sections 8 à 16 du même notebook.
+V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-8 sont les sections 8 à 17 du même notebook.
 
 | Étape | Fichier soumis | Idée principale | Kaggle public |
 |---|---|---|---|
@@ -18,6 +18,7 @@ V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-7 sont les se
 | 5 | `submission_intensite_melange.csv` | features d'intensité (activité future estimée) | 0,70606 |
 | 6 | `submission_intensite_stacking.csv` | stacking « activité future » | 0,70697 |
 | 7 | `submission_v7_probas_train.csv` | correction : probabilités du test estimées sur le train seul | **0,70787** |
+| 8 | `submission_v8_interactions.csv` | + régression logistique avec interactions simulation × risque | 0,70290 |
 
 ## Étape 1 — XGBoost et coupures d'entraînement supplémentaires (`experiments.ipynb`, sections 8-9)
 
@@ -129,3 +130,13 @@ Kaggle public : **0,70697**.
 - Mêmes modèles, seules les features du test changent : 36 prédictions.
 
 Kaggle public : **0,70787**.
+
+## Étape 8 — Régression logistique avec interactions (section 17)
+
+- 4e modèle : régression logistique avec les interactions groupe de simulation × risque (479 features,
+  C = 0,05). Meilleur modèle seul en validation (BA 0,7139) ; mélange à 4 modèles : 0,7170.
+- **Kaggle public 0,70290**, en baisse. Le gain de validation vient entièrement d'utilisateurs qui ne reviennent
+  pas dans les 10 jours : sur les lignes « actives » (au moins un événement dans les 10 jours), 0,6912 contre
+  0,6913. Or le test compte moins d'utilisateurs absents depuis longtemps que le train à la même date (absents
+  depuis 10 jours ou plus : 15,6 % contre 25,5 %).
+- **Depuis, les pistes sont jugées sur les lignes de validation actives** ; l'étape 7 reste la référence.
