@@ -3,7 +3,7 @@
 Compétition Kaggle *churn-prediction-26-27* : prédire, pour chaque utilisateur, s'il résilie
 (`Cancellation Confirmation`) dans les 10 jours après le 20/11/2018. Métrique : balanced accuracy (BA).
 Validation interne temporelle : features calculées à des dates de coupure passées, utilisateurs groupés.
-V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-6 sont les sections 8 à 15 du même notebook.
+V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-7 sont les sections 8 à 16 du même notebook.
 
 | Étape | Fichier soumis | Idée principale | Kaggle public |
 |---|---|---|---|
@@ -16,7 +16,8 @@ V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-6 sont les se
 | 3 | `submission_mech_4grp_lgbm.csv` | groupes de simulation + risque de churn « mécanique » | 0,68679 |
 | 4 | `submission_m4s_melange.csv` | historique complet + risque lissé + mélange de modèles | 0,69751 |
 | 5 | `submission_intensite_melange.csv` | features d'intensité (activité future estimée) | 0,70606 |
-| 6 | `submission_intensite_stacking.csv` | stacking « activité future » | **0,70697** |
+| 6 | `submission_intensite_stacking.csv` | stacking « activité future » | 0,70697 |
+| 7 | `submission_v7_probas_train.csv` | correction : probabilités du test estimées sur le train seul | **0,70787** |
 
 ## Étape 1 — XGBoost et coupures d'entraînement supplémentaires (`experiments.ipynb`, sections 8-9)
 
@@ -117,3 +118,14 @@ modèles. Le vrai plafond est inconnu.
 | **Mélange avec stacking** | **0,7141** | **0,7820** |
 
 Kaggle public : **0,70697**.
+
+## Étape 7 — Correction : probabilités du test estimées sur le train seul (section 16)
+
+- **Bug** : pour les features du test, les probabilités P(Cancel | page, niveau, simulation) étaient estimées sur
+  train + test. Or le test ne contient aucune annulation (les utilisateurs qui ont résilié avant le 20/11 sont tous
+  dans le train) : elles étaient sous-estimées d'environ 16 %.
+- Un classifieur qui cherche à distinguer le train au 20/11 du test atteignait une AUC de 0,911 ; une fois les
+  probabilités estimées sur le train seul, **0,605**. Le vrai décalage entre train et test est faible.
+- Mêmes modèles, seules les features du test changent : 36 prédictions.
+
+Kaggle public : **0,70787**.

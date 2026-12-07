@@ -17,9 +17,9 @@ build_train_set_full / build_test_set_full : features de base (src/features.py) 
 import numpy as np
 import pandas as pd
 
-from src.features import WINDOW, CUTOFF_TEST
+from src.features import WINDOW, CUTOFF_TEST, build_features
 from src.mech_features import (assign_group, transition_probs, PRED_PAGES, prepare,
-                                build_train_set_mech, build_test_set_mech)
+                                build_train_set_mech, build_test_set_mech, build_mech_features)
 
 TAUS = (1, 3, 7, 14, 21, 30, 45)
 FILL = {"days_since_level_change": 60, "mean_gap_days": 60, "overdue": 0}
@@ -133,10 +133,27 @@ def build_train_set_full(df, cutoffs, window=WINDOW, **mech_kw):
     return pd.concat(Xs).fillna(0), pd.concat(ys), pd.concat(cs)
 
 
-def build_test_set_full(train_raw, test_raw, columns, cutoff=CUTOFF_TEST, window=WINDOW, **mech_kw):
-    """Features du test a la coupure finale. Probabilites P(Cancel | page, niveau, groupe) estimees sur
-    train + test (evenements anterieurs a la coupure)."""
+def build_test_set_full(train_raw, test_raw, columns, cutoff=CUTOFF_TEST, window=WINDOW, probs="train+test", **mech_kw):
+    """Features du test a la coupure finale.
+
+    probs : ou estimer P(Cancel | page, niveau, groupe) et le risque moyen par evenement.
+      - "train+test" (soumissions 0,70606 et 0,70697) : BIAISE. Le test ne contient aucune annulation (les
+        utilisateurs qui ont annule avant le 20/11 sont tous dans le train) : les probabilites estimees sur
+        train + test sont sous-estimees d'environ 16 %, et les features de risque du test ne sont pas sur la
+        meme echelle que celles du train ;
+      - "train" (a partir de la v7) : estimees sur le train seul, comme pour les lignes d'entrainement.
+    """
     test_li = test_raw[test_raw["auth"] == "Logged In"]
+    if probs == "train":
+        X = build_features(test_li, cutoff, window=window, momentum=False)
+        train_p = _combine(train_raw, train_raw.iloc[:0])
+        test_p = _combine(test_li, test_li.iloc[:0])
+        mech = build_mech_features(test_p, cutoff, use_run=True, probs_df=train_p, **mech_kw).add_suffix("_g4")
+        inten = build_intensity_features(test_p, cutoff, probs_df=train_p)
+        for o in (mech, inten):
+            o.index = o.index.astype(str)
+        X = X.join(mech.reindex(X.index)).join(inten.reindex(X.index))
+        return X.reindex(columns=columns, fill_value=0).fillna(0)
     X = build_test_set_mech(train_raw, test_raw, list(columns), cutoff=cutoff, window=window, **mech_kw)
     test_p = prepare(test_li.copy())
     test_p["userId"] = test_p["userId"].astype("int64")

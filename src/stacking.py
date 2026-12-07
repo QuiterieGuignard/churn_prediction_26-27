@@ -65,3 +65,7 @@ def stage1_features(X, T, X_new, groups, reg=REG):
             s[:, j] = full.predict(n)
     return S, (S_new if isinstance(X_new, list) else S_new[0])
 
+
+def stage1_predict(X, T, X_new, reg=REG):
+    """Seulement les predictions pour X_new (modeles complets), sans recalculer le hors-echantillon."""
+    return np.column_stack([clone(reg).fit(X, T[col]).predict(X_new) for col in T.columns])
