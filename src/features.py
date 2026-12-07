@@ -58,7 +58,29 @@ def build_momentum_features(df, cutoff, span=MOMENTUM_SPAN):
     return f
 
 
-def build_features(df, cutoff, window=WINDOW, momentum=False):
+def build_rate_features(df, cutoff):
+    """Rythme d'activité par jour sur TOUT l'historique disponible avant `cutoff`.
+
+    Divisé par le nombre de jours observés (depuis le premier événement) : comparable entre
+    les coupures du train (20 à 40 jours d'historique) et le test (50 jours).
+    """
+    hist = df[df["time"] < cutoff]
+    hist = hist[~hist["page"].isin(["Cancel", "Cancellation Confirmation"])]
+    g = hist.groupby("userId")
+    days_obs = ((cutoff - g["time"].min()) / pd.Timedelta(days=1)).clip(lower=1)
+
+    f = pd.DataFrame({
+        "rate_events":      g.size(),
+        "rate_sessions":    g["sessionId"].nunique(),
+        "active_day_ratio": hist.assign(day=hist["time"].dt.normalize()).groupby("userId")["day"].nunique(),
+    })
+    pages = pd.crosstab(hist["userId"], hist["page"])
+    pages.columns = ["rate_" + p.lower().replace(" ", "_") for p in pages.columns]
+    # pas de feature "jours observés" : elle vaut au plus 40 dans le train mais 50 dans le test
+    return f.join(pages).div(days_obs, axis=0)
+
+
+def build_features(df, cutoff, window=WINDOW, momentum=False, rates=False):
     # Conversion seulement si besoin (ex. CSV) : évite de copier tout le DataFrame
     if not pd.api.types.is_datetime64_any_dtype(df["time"]):
         df = df.assign(time=pd.to_datetime(df["time"]),
@@ -105,6 +127,8 @@ def build_features(df, cutoff, window=WINDOW, momentum=False):
         ds = [c for c in m.columns if c.startswith("days_since")]
         feats[ds] = feats[ds].fillna(MOMENTUM_SPAN)
         feats["paid_share_span"] = feats["paid_share_span"].fillna(feats["is_paid"])
+    if rates:
+        feats = feats.join(build_rate_features(df, cutoff))
     return feats.fillna(0)
 
 
@@ -116,11 +140,11 @@ def build_labels(df, cutoff, horizon=HORIZON):
     return already_gone, churn_window
 
 
-def build_train_set(df, cutoffs=CUTOFFS_TRAIN, window=WINDOW, momentum=False):
+def build_train_set(df, cutoffs=CUTOFFS_TRAIN, window=WINDOW, momentum=False, rates=False):
     """Renvoie X, y et la date de coupure de chaque ligne (index = userId)."""
     Xs, ys, cs = [], [], []
     for c in cutoffs:
-        Xc = build_features(df, c, window=window, momentum=momentum)
+        Xc = build_features(df, c, window=window, momentum=momentum, rates=rates)
         gone, churn = build_labels(df, c)
         Xc = Xc.drop(index=gone, errors="ignore")
         Xs.append(Xc)
