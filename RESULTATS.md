@@ -3,7 +3,7 @@
 Compétition Kaggle *churn-prediction-26-27* : prédire, pour chaque utilisateur, s'il résilie
 (`Cancellation Confirmation`) dans les 10 jours après le 20/11/2018. Métrique : balanced accuracy (BA).
 Validation interne temporelle : features calculées à des dates de coupure passées, utilisateurs groupés.
-V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-8 sont les sections 8 à 17 du même notebook.
+V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-9 sont les sections 8 à 18 du même notebook.
 
 | Étape | Fichier soumis | Idée principale | Kaggle public |
 |---|---|---|---|
@@ -17,8 +17,9 @@ V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-8 sont les se
 | 4 | `submission_m4s_melange.csv` | historique complet + risque lissé + mélange de modèles | 0,69751 |
 | 5 | `submission_intensite_melange.csv` | features d'intensité (activité future estimée) | 0,70606 |
 | 6 | `submission_intensite_stacking.csv` | stacking « activité future » | 0,70697 |
-| 7 | `submission_v7_probas_train.csv` | correction : probabilités du test estimées sur le train seul | **0,70787** |
+| 7 | `submission_v7_probas_train.csv` | correction : probabilités du test estimées sur le train seul | 0,70787 |
 | 8 | `submission_v8_interactions.csv` | + régression logistique avec interactions simulation × risque | 0,70290 |
+| 9 | `submission_v9_population_complete.csv` | population complète : utilisateurs du test aux coupures passées | **0,71337** |
 
 ## Étape 1 — XGBoost et coupures d'entraînement supplémentaires (`experiments.ipynb`, sections 8-9)
 
@@ -140,3 +141,24 @@ Kaggle public : **0,70787**.
   0,6913. Or le test compte moins d'utilisateurs absents depuis longtemps que le train à la même date (absents
   depuis 10 jours ou plus : 15,6 % contre 25,5 %).
 - **Depuis, les pistes sont jugées sur les lignes de validation actives** ; l'étape 7 reste la référence.
+
+## Étape 9 — Population complète (section 18)
+
+- Une quinzaine de pistes testées sans gain sur les lignes actives (liste dans la section 18) : toutes entre 0,685
+  et 0,694, contre 0,6913 pour l'étape 7. Un bootstrap apparié montre qu'un écart d'environ 0,002 commence à être
+  significatif.
+- **Le découpage train / test n'est pas aléatoire** : le train contient tous les utilisateurs qui ont résilié avant
+  le 20/11 (4 271) et 14 869 survivants ; le test, 2 904 survivants nettement plus actifs (19 événements par jour en
+  médiane contre 12,8). Aux coupures passées, ces utilisateurs sont de vrais négatifs absents de l'apprentissage.
+- `src/population.py` : on les ajoute aux coupures d'entraînement avec le label 0.
+
+| Validation sur la population complète (train + test, lignes actives) | BA |
+|---|---|
+| Étape 7 (train seul) | 0,6770 |
+| **Population complète** | **0,6785** |
+
+Le gain vient des premières coupures ; il est nul ou légèrement négatif aux dernières. Cette population est plus
+difficile à classer (0,677 contre 0,689 sans les utilisateurs du test) : le vrai score sur le test est probablement
+autour de 0,68.
+
+Kaggle public : **0,71337**, notre meilleur score.
