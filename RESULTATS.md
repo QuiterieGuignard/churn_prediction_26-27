@@ -3,7 +3,7 @@
 Compétition Kaggle *churn-prediction-26-27* : prédire, pour chaque utilisateur, s'il résilie
 (`Cancellation Confirmation`) dans les 10 jours après le 20/11/2018. Métrique : balanced accuracy (BA).
 Validation interne temporelle : features calculées à des dates de coupure passées, utilisateurs groupés.
-V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-9 sont les sections 8 à 18 du même notebook.
+V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-10 sont les sections 8 à 19 du même notebook.
 
 | Étape | Fichier soumis | Idée principale | Kaggle public |
 |---|---|---|---|
@@ -20,6 +20,7 @@ V1-V4 : journal de `experiments.ipynb` (section 7) ; nos étapes 1-9 sont les se
 | 7 | `submission_v7_probas_train.csv` | correction : probabilités du test estimées sur le train seul | 0,70787 |
 | 8 | `submission_v8_interactions.csv` | + régression logistique avec interactions simulation × risque | 0,70290 |
 | 9 | `submission_v9_population_complete.csv` | population complète : utilisateurs du test aux coupures passées | **0,71337** |
+| 10 | `submission_v11_actifs7_cibles_douces.csv` | test = survivants actifs dans les 7 jours : modèles « actifs » + cibles débruitées | 0,70985 |
 
 ## Étape 1 — XGBoost et coupures d'entraînement supplémentaires (`experiments.ipynb`, sections 8-9)
 
@@ -162,3 +163,35 @@ difficile à classer (0,677 contre 0,689 sans les utilisateurs du test) : le vra
 autour de 0,68.
 
 Kaggle public : **0,71337**, notre meilleur score.
+
+## Étape 10 — Le test : des survivants actifs dans les 7 jours (section 19)
+
+- **Comment le test a été tiré** : la part du test parmi les survivants au 20/11 est proportionnelle à leur
+  probabilité prédite d'être actifs dans les 7 jours suivants (rapport constant, entre 0,21 et 0,25, sur tous les
+  déciles ; ce n'est pas le cas à 3 ni à 10 jours). Le test est donc, à peu près, un tirage au hasard d'environ
+  24 % des survivants **actifs dans les 7 jours après le 20/11**.
+- **Nouveau critère de validation** : population complète, lignes actives dans les 7 jours qui suivent la coupure.
+- **Modèles « actifs 7 jours »** : les 3 classifieurs appris sur les seules lignes actives dans les 7 jours.
+- **Cibles débruitées** : un non-churner reçoit la probabilité qu'il avait de résilier, vu ses visites des 10 jours
+  suivants : 1 − exp(−H), où H = somme des P(Cancel | page, niveau, simulation) de ces visites. Les churners gardent 1.
+  LightGBM en régression (entropie croisée) ; régression logistique sur les lignes dupliquées et pondérées.
+
+| 12 comparaisons, lignes actives à 7 jours | BA moyenne | Bat l'étape 9 |
+|---|---|---|
+| Étape 9 (population complète) | 0,6716 | |
+| Modèles « actifs 7 jours » | 0,6750 | 8 / 12 |
+| Cibles débruitées | 0,6757 | 11 / 12 |
+| **Mélange des 6 modèles** | **0,6775** | **11 / 12** |
+
+- Une soumission intermédiaire (lignes des utilisateurs du test pondérées ×2, +0,0008 en validation, dans le bruit)
+  a fait 0,70532 sur Kaggle ; elle n'est pas conservée.
+- **Kaggle public 0,70985**, juste sous l'étape 9 (0,71337) : 62 prédictions d'écart, dans le bruit.
+
+**Sélection finale conseillée** : l'étape 10 (la meilleure en validation, sur le critère qui imite le test) et
+l'étape 9 (meilleur score public).
+
+**Pistes testées ensuite (09/12), sans gain** par rapport à l'étape 10 (6 coupures) : lignes du test pondérées ×2
+(−0,0009), étape 1 en régression de Poisson (−0,0017), masse douce des non-churners ×0,5 ou ×2 (−0,0020 et
+−0,0015), modèles plus gros (−0,0007 à −0,0029), pondération par récence (−0,0024 à +0,0001), recalibrage par
+groupe de simulation (au mieux ±0,001, même avec les facteurs exacts de chaque coupure). Les réglages de l'étape 10
+semblent être un optimum pour cette approche.
