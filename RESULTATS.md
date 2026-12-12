@@ -1,5 +1,29 @@
 # Résultats et historique des soumissions
 
+## Modèle présenté dans le rapport (sans groupes de simulation)
+
+Le modèle final du rapport n'utilise pas les groupes de simulation déduits de `sessionId` :
+ces identifiants sont arbitraires et n'existeraient pas pour un vrai service.
+
+- Modèle : moyenne de `lgbm_ref` (avec les 2 features de stacking), `lgbm_lent` et d'une régression
+  logistique (avec stacking), entraînés sur la population complète, lignes actives dans les 7 jours
+  après la coupure. 88 features + 2 prédictions empilées.
+- Validation (6 coupures × 2 découpages = 12 comparaisons, lignes actives à 7 jours, seuil = probabilité
+  moyenne) : **BA 0,652, AUC 0,706**.
+- Seuil sur le test : 0,0587 ; 37,8 % des utilisateurs signalés (1 097 sur 2 904).
+- Avec les groupes de simulation, la même validation donne 0,675 (meilleur sur les 12 comparaisons) ;
+  la soumission Kaggle finale (0,670 privé) les utilisait.
+- Testé sans gain sans les groupes : apprendre le risque de chaque utilisateur au lieu du label 0/1
+  (BA 0,646 seul, 0,651 en moyenne avec le modèle final).
+
+Reproduire (depuis la racine, avec `data/train.parquet` et `data/test.parquet`) :
+
+    python nogroups/build.py nogroups      # ou groups
+    python nogroups/validate.py nogroups 0 # puis 1 pour le 2e découpage
+    python nogroups/final_model.py         # seuil et prédictions du test
+
+Les sections suivantes retracent l'historique des expériences, dont celles avec les groupes.
+
 Compétition Kaggle *churn-prediction-26-27* : prédire, pour chaque utilisateur, s'il résilie
 (`Cancellation Confirmation`) dans les 10 jours après le 20/11/2018. Métrique : balanced accuracy (BA).
 Validation interne temporelle : features calculées à des dates de coupure passées, utilisateurs groupés.

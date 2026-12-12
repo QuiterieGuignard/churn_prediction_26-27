@@ -10,3 +10,4 @@ kaggle.json
 .vscode/
 Thumbs.db
 .DS_Store
+data_*.pkl
